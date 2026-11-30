@@ -266,7 +266,7 @@ type Conn struct {
 	// bytes remaining in current frame.
 	// set setReadRemaining to safely update this value and prevent overflow
 	readRemaining int64
-	readFinal     bool  // true the current message has more frames.
+	readFinal     bool  // true if the final frame of the current message has been read.
 	readLength    int64 // Message size.
 	readLimit     int64 // Maximum message size.
 	readMaskPos   int
