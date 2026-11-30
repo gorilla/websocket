@@ -590,6 +590,61 @@ func TestReadLimit(t *testing.T) {
 			t.Fatalf("read limit exceeded: limit %d, read %d", readLimit, read)
 		}
 	})
+
+	t.Run("Test ReadLimit ignores an abandoned message", func(t *testing.T) {
+		// Each message is below the read limit on its own, so reading the
+		// second message must succeed whether or not the first one was fully
+		// consumed before calling NextReader again.
+		const readLimit = 100
+		for _, abandon := range []bool{false, true} {
+			var wire bytes.Buffer
+			// A small write buffer fragments both messages into a data frame
+			// followed by a continuation frame.
+			wc := newConn(fakeNetConn{Writer: &wire}, false, 1024, 64, nil, nil, nil)
+			w, err := wc.NextWriter(TextMessage)
+			if err != nil {
+				t.Fatalf("abandon=%v: NextWriter() returned %v", abandon, err)
+			}
+			if _, err = w.Write(bytes.Repeat([]byte("a"), 90)); err != nil {
+				t.Fatalf("abandon=%v: Write() returned %v", abandon, err)
+			}
+			if err = w.Close(); err != nil {
+				t.Fatalf("abandon=%v: Close() returned %v", abandon, err)
+			}
+			if err = wc.WriteMessage(TextMessage, bytes.Repeat([]byte("b"), 80)); err != nil {
+				t.Fatalf("abandon=%v: WriteMessage() returned %v", abandon, err)
+			}
+
+			rc := newTestConn(&wire, io.Discard, true)
+			rc.SetReadLimit(readLimit)
+
+			_, r, err := rc.NextReader()
+			if err != nil {
+				t.Fatalf("abandon=%v: first NextReader() returned %v", abandon, err)
+			}
+			if abandon {
+				// Read part of the first message, then abandon the rest.
+				_, err = io.ReadFull(r, make([]byte, 10))
+			} else {
+				_, err = io.Copy(io.Discard, r)
+			}
+			if err != nil {
+				t.Fatalf("abandon=%v: reading first message returned %v", abandon, err)
+			}
+
+			_, r, err = rc.NextReader()
+			if err != nil {
+				t.Fatalf("abandon=%v: second NextReader() returned %v", abandon, err)
+			}
+			p, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatalf("abandon=%v: reading second message returned %v", abandon, err)
+			}
+			if want := bytes.Repeat([]byte("b"), 80); !bytes.Equal(p, want) {
+				t.Fatalf("abandon=%v: second message = %d bytes, want %d", abandon, len(p), len(want))
+			}
+		}
+	})
 }
 
 func TestAddrs(t *testing.T) {

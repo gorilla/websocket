@@ -923,6 +923,14 @@ func (c *Conn) advanceFrame() (int, error) {
 
 	if frameType == continuationFrame || frameType == TextMessage || frameType == BinaryMessage {
 
+		// A text or binary frame starts a new message, so reset the message
+		// size counter. Without this, the bytes skipped from a previous
+		// message that the application abandoned (see NextReader) are counted
+		// against this message's read limit.
+		if frameType != continuationFrame {
+			c.readLength = 0
+		}
+
 		c.readLength += c.readRemaining
 		// Don't allow readLength to overflow in the presence of a large readRemaining
 		// counter.
