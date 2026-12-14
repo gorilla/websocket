@@ -266,7 +266,7 @@ type Conn struct {
 	// bytes remaining in current frame.
 	// set setReadRemaining to safely update this value and prevent overflow
 	readRemaining int64
-	readFinal     bool  // true the current message has more frames.
+	readFinal     bool  // true when no continuation frames are expected.
 	readLength    int64 // Message size.
 	readLimit     int64 // Maximum message size.
 	readMaskPos   int
@@ -740,7 +740,9 @@ func (w *messageWriter) Close() error {
 	return w.flushFrame(true, nil)
 }
 
-// WritePreparedMessage writes prepared message into connection.
+// WritePreparedMessage writes a prepared message to the connection.
+// Before writing a prepared TextMessage or BinaryMessage, the application
+// must close the open writer returned by NextWriter, if any.
 func (c *Conn) WritePreparedMessage(pm *PreparedMessage) error {
 	frameType, frameData, err := pm.frame(prepareKey{
 		isServer:         c.isServer,
