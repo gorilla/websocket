@@ -740,10 +740,9 @@ func (w *messageWriter) Close() error {
 	return w.flushFrame(true, nil)
 }
 
-// WritePreparedMessage writes prepared message into connection.
-// It does not close a previous message writer. Before writing a prepared
-// TextMessage or BinaryMessage, the application must close any writer returned
-// by NextWriter.
+// WritePreparedMessage writes a prepared message to the connection.
+// Before writing a prepared TextMessage or BinaryMessage, the application
+// must close the open writer returned by NextWriter, if any.
 func (c *Conn) WritePreparedMessage(pm *PreparedMessage) error {
 	frameType, frameData, err := pm.frame(prepareKey{
 		isServer:         c.isServer,
