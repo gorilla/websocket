@@ -385,7 +385,14 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 	}
 
 	resp.Body = io.NopCloser(bytes.NewReader([]byte{}))
-	conn.subprotocol = resp.Header.Get("Sec-Websocket-Protocol")
+
+	// The server must select one of the subprotocols offered by the client,
+	// or none (RFC 6455, section 4.1).
+	subprotocol := resp.Header.Get("Sec-Websocket-Protocol")
+	if subprotocol != "" && !offeredSubprotocol(req.Header, subprotocol) {
+		return nil, resp, ErrBadHandshake
+	}
+	conn.subprotocol = subprotocol
 
 	if err := netConn.SetDeadline(time.Time{}); err != nil {
 		return nil, resp, err
@@ -495,6 +502,24 @@ func netDialWithDeadline(netDial netDialerFunc, deadline time.Time) netDialerFun
 		}
 		return c, nil
 	}
+}
+
+// offeredSubprotocol returns true if the request header offers the
+// subprotocol.
+func offeredSubprotocol(header http.Header, subprotocol string) bool {
+	for k, vs := range header {
+		if !strings.EqualFold(k, "Sec-Websocket-Protocol") {
+			continue
+		}
+		for _, v := range vs {
+			for _, p := range strings.Split(v, ",") {
+				if strings.TrimSpace(p) == subprotocol {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func cloneTLSConfig(cfg *tls.Config) *tls.Config {
