@@ -47,6 +47,14 @@ var isWebSocketUpgradeTests = []struct {
 	{true, http.Header{"Connection": {"upgRade"}, "Upgrade": {"WebSocket"}}},
 }
 
+func TestSubprotocolsHeaderLines(t *testing.T) {
+	r := http.Request{Header: http.Header{"Sec-Websocket-Protocol": {"foo", " bar, baz "}}}
+	protocols := Subprotocols(&r)
+	if want := []string{"foo", "bar", "baz"}; !reflect.DeepEqual(protocols, want) {
+		t.Errorf("SubProtocols returned %#v, want %#v", protocols, want)
+	}
+}
+
 func TestIsWebSocketUpgrade(t *testing.T) {
 	for _, tt := range isWebSocketUpgradeTests {
 		ok := IsWebSocketUpgrade(&http.Request{Header: tt.h})
@@ -83,6 +91,12 @@ func TestSubProtocolSelection(t *testing.T) {
 	s = upgrader.selectSubprotocol(&r, nil)
 	if s != "" {
 		t.Errorf("Upgrader.selectSubprotocol returned %v, want %v", s, "empty string")
+	}
+
+	r = http.Request{Header: http.Header{"Sec-Websocket-Protocol": {"quux", "bar"}}}
+	s = upgrader.selectSubprotocol(&r, nil)
+	if s != "bar" {
+		t.Errorf("Upgrader.selectSubprotocol returned %v, want %v", s, "bar")
 	}
 }
 
