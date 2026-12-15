@@ -130,7 +130,9 @@ func xTestBufioReuse(t *testing.T) {
 		}
 		upgrader := Upgrader{}
 		c, err := upgrader.Upgrade(resp, &http.Request{
-			Method: http.MethodGet,
+			Method:     http.MethodGet,
+			ProtoMajor: 1,
+			ProtoMinor: 1,
 			Header: http.Header{
 				"Upgrade":               []string{"websocket"},
 				"Connection":            []string{"upgrade"},
@@ -167,5 +169,47 @@ func TestHijack_NotSupported(t *testing.T) {
 	if want := (HandshakeError{}); !errors.As(err, &want) || recorder.Code != http.StatusInternalServerError {
 		t.Errorf("want %T and status_code=%d", want, http.StatusInternalServerError)
 		t.Fatalf("got err=%T and status_code=%d", err, recorder.Code)
+	}
+}
+
+func TestUpgradeHTTPVersion(t *testing.T) {
+	t.Parallel()
+
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := (&Upgrader{}).Upgrade(w, r, nil)
+		if err == nil {
+			ws.Close()
+		}
+	}))
+	defer s.Close()
+
+	for _, tt := range []struct {
+		proto  string
+		status int
+	}{
+		{"HTTP/1.1", http.StatusSwitchingProtocols},
+		{"HTTP/1.0", http.StatusBadRequest},
+	} {
+		c, err := net.Dial("tcp", s.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := "GET / " + tt.proto + "\r\n" +
+			"Host: " + s.Listener.Addr().String() + "\r\n" +
+			"Upgrade: websocket\r\n" +
+			"Connection: Upgrade\r\n" +
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+			"Sec-WebSocket-Version: 13\r\n\r\n"
+		if _, err := c.Write([]byte(req)); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		c.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", tt.proto, err)
+		}
+		if resp.StatusCode != tt.status {
+			t.Errorf("%s: status %d, want %d", tt.proto, resp.StatusCode, tt.status)
+		}
 	}
 }
