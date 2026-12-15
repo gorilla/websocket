@@ -1243,3 +1243,50 @@ func TestDataReceivedBeforeHandshake(t *testing.T) {
 		})
 	}
 }
+
+func TestDialSubprotocolNotOffered(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		offered  []string
+		header   http.Header
+		selected string
+		ok       bool
+	}{
+		{"offered", []string{"p1", "p2"}, nil, "p2", true},
+		{"offered in header", nil, http.Header{"Sec-Websocket-Protocol": {"p1, p2"}}, "p2", true},
+		{"none selected", []string{"p1"}, nil, "", true},
+		{"not offered", []string{"p1"}, nil, "p3", false},
+		{"nothing offered", nil, nil, "p3", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var h http.Header
+				if tt.selected != "" {
+					h = http.Header{"Sec-Websocket-Protocol": {tt.selected}}
+				}
+				ws, err := (&Upgrader{}).Upgrade(w, r, h)
+				if err == nil {
+					ws.Close()
+				}
+			}))
+			defer s.Close()
+
+			d := Dialer{Subprotocols: tt.offered}
+			ws, _, err := d.Dial(makeWsProto(s.URL), tt.header)
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("Dial: %v", err)
+				}
+				defer ws.Close()
+				if ws.Subprotocol() != tt.selected {
+					t.Errorf("Subprotocol() = %q, want %q", ws.Subprotocol(), tt.selected)
+				}
+			} else if err != ErrBadHandshake {
+				if ws != nil {
+					ws.Close()
+				}
+				t.Fatalf("Dial: err = %v, want %v", err, ErrBadHandshake)
+			}
+		})
+	}
+}
