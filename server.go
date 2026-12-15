@@ -326,15 +326,18 @@ func Upgrade(w http.ResponseWriter, r *http.Request, responseHeader http.Header,
 }
 
 // Subprotocols returns the subprotocols requested by the client in the
-// Sec-Websocket-Protocol header.
+// Sec-Websocket-Protocol header. Multiple header lines are combined into
+// one list.
 func Subprotocols(r *http.Request) []string {
-	h := strings.TrimSpace(r.Header.Get("Sec-Websocket-Protocol"))
-	if h == "" {
-		return nil
-	}
-	protocols := strings.Split(h, ",")
-	for i := range protocols {
-		protocols[i] = strings.TrimSpace(protocols[i])
+	var protocols []string
+	for _, h := range r.Header.Values("Sec-Websocket-Protocol") {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		for _, p := range strings.Split(h, ",") {
+			protocols = append(protocols, strings.TrimSpace(p))
+		}
 	}
 	return protocols
 }
