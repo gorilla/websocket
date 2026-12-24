@@ -416,7 +416,16 @@ func (d *Dialer) netDialFn(ctx context.Context, proxyURL *url.URL, backendURL *u
 	}
 	// Proxy dialing is wrapped to implement CONNECT method and possibly proxy auth.
 	if proxyURL != nil {
-		return proxyFromURL(proxyURL, netDial)
+		proxyDial, err := proxyFromURL(proxyURL, netDial)
+		if err != nil {
+			return nil, err
+		}
+		netDial = proxyDial
+		// Some proxy dialers clear the connection deadline after their own
+		// handshake. Restore it for the WebSocket handshake.
+		if deadline, ok := ctx.Deadline(); ok {
+			netDial = netDialWithDeadline(netDial, deadline)
+		}
 	}
 	return netDial, nil
 }
