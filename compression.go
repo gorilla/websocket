@@ -110,17 +110,16 @@ func (w *flateWriteWrapper) Close() error {
 	if w.fw == nil {
 		return errWriteClosed
 	}
-	err1 := w.fw.Flush()
+	err := w.fw.Flush()
 	w.p.Put(w.fw)
 	w.fw = nil
+	if err != nil {
+		return err
+	}
 	if w.tw.p != [4]byte{0, 0, 0xff, 0xff} {
 		return errors.New("websocket: internal error, unexpected bytes at end of flate stream")
 	}
-	err2 := w.tw.w.Close()
-	if err1 != nil {
-		return err1
-	}
-	return err2
+	return w.tw.w.Close()
 }
 
 type flateReadWrapper struct {
