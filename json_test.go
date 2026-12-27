@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"math"
 	"reflect"
 	"testing"
 )
@@ -112,5 +113,32 @@ func TestDeprecatedJSON(t *testing.T) {
 
 	if !reflect.DeepEqual(&actual, &expect) {
 		t.Fatal("equal", actual, expect)
+	}
+}
+
+func TestWriteJSONMarshalErrorSendsNoFrame(t *testing.T) {
+	var buf bytes.Buffer
+	wc := newTestConn(nil, &buf, true)
+	rc := newTestConn(&buf, nil, false)
+
+	// math.NaN cannot be marshaled to JSON. The failed call must not
+	// transmit an empty text message to the peer.
+	if err := wc.WriteJSON(math.NaN()); err == nil {
+		t.Fatal("WriteJSON(NaN) unexpectedly succeeded")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("failed WriteJSON wrote %d bytes to the connection", buf.Len())
+	}
+
+	want := map[string]string{"status": "ok"}
+	if err := wc.WriteJSON(want); err != nil {
+		t.Fatalf("WriteJSON(valid) failed: %v", err)
+	}
+	var got map[string]string
+	if err := rc.ReadJSON(&got); err != nil {
+		t.Fatalf("peer ReadJSON failed after sender's failed WriteJSON: %v", err)
+	}
+	if got["status"] != "ok" {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

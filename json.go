@@ -5,6 +5,7 @@
 package websocket
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 )
@@ -21,16 +22,13 @@ func WriteJSON(c *Conn, v interface{}) error {
 // See the documentation for encoding/json Marshal for details about the
 // conversion of Go values to JSON.
 func (c *Conn) WriteJSON(v interface{}) error {
-	w, err := c.NextWriter(TextMessage)
-	if err != nil {
+	// Encode into a buffer first so that a marshaling failure does not
+	// transmit an empty text message to the peer.
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(v); err != nil {
 		return err
 	}
-	err1 := json.NewEncoder(w).Encode(v)
-	err2 := w.Close()
-	if err1 != nil {
-		return err1
-	}
-	return err2
+	return c.WriteMessage(TextMessage, buf.Bytes())
 }
 
 // ReadJSON reads the next JSON-encoded message from the connection and stores
