@@ -5,6 +5,7 @@
 package websocket
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"strings"
@@ -32,5 +33,29 @@ func TestJoinMessages(t *testing.T) {
 				t.Errorf("readChunk=%d, term=%q, got %q, want %q", readChunk, term, result.String(), want)
 			}
 		}
+	}
+}
+
+func TestJoinMessagesEmptyFrames(t *testing.T) {
+	var connBuf bytes.Buffer
+	wc := newTestConn(nil, &connBuf, true)
+	rc := newTestConn(&connBuf, nil, false)
+
+	for i := 0; i < 101; i++ {
+		if err := wc.WriteMessage(TextMessage, nil); err != nil {
+			t.Fatalf("WriteMessage empty %d: %v", i, err)
+		}
+	}
+	if err := wc.WriteMessage(TextMessage, []byte("hello\n")); err != nil {
+		t.Fatalf("WriteMessage payload: %v", err)
+	}
+
+	br := bufio.NewReader(JoinMessages(rc, ""))
+	got, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("ReadString: %v", err)
+	}
+	if got != "hello\n" {
+		t.Fatalf("got %q, want %q", got, "hello\n")
 	}
 }
