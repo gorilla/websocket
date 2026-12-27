@@ -23,20 +23,30 @@ type joinReader struct {
 }
 
 func (r *joinReader) Read(p []byte) (int, error) {
-	if r.r == nil {
-		var err error
-		_, r.r, err = r.c.NextReader()
-		if err != nil {
-			return 0, err
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for {
+		if r.r == nil {
+			var err error
+			_, r.r, err = r.c.NextReader()
+			if err != nil {
+				return 0, err
+			}
+			if r.term != "" {
+				r.r = io.MultiReader(r.r, strings.NewReader(r.term))
+			}
 		}
-		if r.term != "" {
-			r.r = io.MultiReader(r.r, strings.NewReader(r.term))
+		n, err := r.r.Read(p)
+		if err == io.EOF {
+			r.r = nil
+			if n > 0 {
+				return n, nil
+			}
+			continue
+		}
+		if n > 0 || err != nil {
+			return n, err
 		}
 	}
-	n, err := r.r.Read(p)
-	if err == io.EOF {
-		err = nil
-		r.r = nil
-	}
-	return n, err
 }
