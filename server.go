@@ -90,6 +90,9 @@ func checkSameOrigin(r *http.Request) bool {
 	if len(origin) == 0 {
 		return true
 	}
+	if len(origin) > 1 {
+		return false
+	}
 	u, err := url.Parse(origin[0])
 	if err != nil {
 		return false
@@ -370,4 +373,3 @@ func (b *brNetConn) Read(p []byte) (n int, err error) {
 func (b *brNetConn) NetConn() net.Conn {
 	return b.Conn
 }
-
