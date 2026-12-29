@@ -374,6 +374,9 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 		if ext[""] != "permessage-deflate" {
 			continue
 		}
+		if !d.EnableCompression {
+			return nil, resp, errInvalidCompression
+		}
 		_, snct := ext["server_no_context_takeover"]
 		_, cnct := ext["client_no_context_takeover"]
 		if !snct || !cnct {

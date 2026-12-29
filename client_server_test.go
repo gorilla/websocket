@@ -546,6 +546,42 @@ func TestDialExtraTokensInRespHeaders(t *testing.T) {
 	defer ws.Close()
 }
 
+func TestDialRejectsUnofferedCompression(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		challengeKey := r.Header.Get("Sec-Websocket-Key")
+		w.Header().Set("Upgrade", "websocket")
+		w.Header().Set("Connection", "upgrade")
+		w.Header().Set("Sec-Websocket-Accept", computeAcceptKey(challengeKey))
+		w.Header().Set("Sec-Websocket-Extensions", "permessage-deflate; server_no_context_takeover; client_no_context_takeover")
+		w.WriteHeader(101)
+	}))
+	defer s.Close()
+
+	dialer := Dialer{EnableCompression: false}
+	ws, resp, err := dialer.Dial(makeWsProto(s.URL), nil)
+	if err == nil {
+		ws.Close()
+		t.Fatal("Dial succeeded despite server selecting unoffered permessage-deflate extension")
+	}
+	if err != errInvalidCompression {
+		t.Fatalf("Dial error = %v, want %v", err, errInvalidCompression)
+	}
+	if resp == nil || resp.StatusCode != 101 {
+		t.Fatalf("unexpected response: %v", resp)
+	}
+
+	// Offering compression with EnableCompression=true must still negotiate permessage-deflate cleanly.
+	enabledDialer := Dialer{EnableCompression: true}
+	ws2, _, err := enabledDialer.Dial(makeWsProto(s.URL), nil)
+	if err != nil {
+		t.Fatalf("Dial with EnableCompression=true failed: %v", err)
+	}
+	defer ws2.Close()
+	if ws2.newCompressionWriter == nil || ws2.newDecompressionReader == nil {
+		t.Fatal("expected compression to be negotiated when EnableCompression=true")
+	}
+}
+
 func TestHandshake(t *testing.T) {
 	s := newServer(t)
 	defer s.Close()
