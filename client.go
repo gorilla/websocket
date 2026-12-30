@@ -166,7 +166,8 @@ var nilDialer = *DefaultDialer
 // Use the response.Header to get the selected subprotocol
 // (Sec-WebSocket-Protocol) and cookies (Set-Cookie).
 //
-// The context will be used in the request and in the Dialer.
+// The context controls the opening handshake but not the lifetime of the
+// established WebSocket connection.
 //
 // If the WebSocket handshake fails, ErrBadHandshake is returned along with a
 // non-nil *http.Response so that callers can handle redirects, authentication,
@@ -323,9 +324,17 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 		}
 	}
 
+	// TCP dialing and TLS negotiation observe the context, but the HTTP
+	// upgrade uses blocking reads and writes on the established socket.
+	stopWatching := watchHandshakeContext(ctx, netConn)
+	defer stopWatching()
+
 	conn := newConn(netConn, false, d.ReadBufferSize, d.WriteBufferSize, d.WriteBufferPool, nil, nil)
 
 	if err := req.Write(netConn); err != nil {
+		if ctx.Err() == context.Canceled {
+			return nil, nil, ctx.Err()
+		}
 		return nil, nil, err
 	}
 
@@ -337,6 +346,9 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 
 	resp, err := http.ReadResponse(conn.br, req)
 	if err != nil {
+		if ctx.Err() == context.Canceled {
+			return nil, nil, ctx.Err()
+		}
 		if d.TLSClientConfig != nil {
 			for _, proto := range d.TLSClientConfig.NextProtos {
 				if proto != "http/1.1" {
@@ -387,6 +399,13 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 	resp.Body = io.NopCloser(bytes.NewReader([]byte{}))
 	conn.subprotocol = resp.Header.Get("Sec-Websocket-Protocol")
 
+	// Stop and join the watcher before clearing the handshake deadline so
+	// cancellation cannot affect the connection after ownership transfers.
+	stopWatching()
+	if err := ctx.Err(); err != nil {
+		return nil, resp, err
+	}
+
 	if err := netConn.SetDeadline(time.Time{}); err != nil {
 		return nil, resp, err
 	}
@@ -396,6 +415,35 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 	netConn = nil
 
 	return conn, resp, nil
+}
+
+// watchHandshakeContext interrupts HTTP upgrade I/O on cancellation.
+// The returned stop function is called only by the dialing goroutine and
+// waits for the watcher to exit; it can be called more than once.
+func watchHandshakeContext(ctx context.Context, c net.Conn) func() {
+	if ctx.Done() == nil {
+		return func() {}
+	}
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-ctx.Done():
+			if err := c.SetDeadline(time.Now()); err != nil {
+				_ = c.Close()
+			}
+		case <-stop:
+		}
+	}()
+	return func() {
+		select {
+		case <-stop:
+		default:
+			close(stop)
+		}
+		<-stopped
+	}
 }
 
 // Returns the dial function to establish the connection to either the backend
