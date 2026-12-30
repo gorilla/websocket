@@ -830,7 +830,7 @@ func (c *Conn) advanceFrame() (int, error) {
 
 	c.readDecompress = false
 	if rsv1 {
-		if c.newDecompressionReader != nil {
+		if c.newDecompressionReader != nil && isData(frameType) {
 			c.readDecompress = true
 		} else {
 			errors = append(errors, "RSV1 set")
