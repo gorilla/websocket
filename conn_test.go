@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/iotest"
@@ -743,4 +744,48 @@ func TestFailedConnectionReadPanic(t *testing.T) {
 		_, _, _ = c.ReadMessage()
 	}
 	t.Fatal("should not get here")
+}
+
+func TestRSV1RejectedOnControlAndContinuationWithCompression(t *testing.T) {
+	cases := []struct {
+		name  string
+		frame []byte
+	}{
+		{name: "ping_rsv1", frame: []byte{0xC9, 0x00}},
+		{name: "pong_rsv1", frame: []byte{0xCA, 0x00}},
+		{name: "close_rsv1", frame: []byte{0xC8, 0x00}},
+		{name: "continuation_rsv1", frame: []byte{0x41, 0x01, 0x00, 0xC0, 0x00}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			rc := newTestConn(bytes.NewReader(tc.frame), &out, false)
+			rc.newDecompressionReader = decompressNoContextTakeover
+			_, _, err := rc.ReadMessage()
+			if err == nil {
+				t.Fatalf("expected protocol error for %s, got nil", tc.name)
+			}
+			if !strings.Contains(err.Error(), "RSV1 set") {
+				t.Fatalf("expected RSV1 set protocol error for %s, got %v", tc.name, err)
+			}
+			if out.Len() == 0 {
+				t.Fatalf("expected protocol error close frame to be written for %s", tc.name)
+			}
+		})
+	}
+
+	// Valid compressed data frame followed by clean continuation must still succeed.
+	var buf bytes.Buffer
+	wc := newTestConn(nil, &buf, true)
+	wc.newCompressionWriter = compressNoContextTakeover
+	wc.enableWriteCompression = true
+	if err := wc.WriteMessage(TextMessage, []byte("hello compressed")); err != nil {
+		t.Fatalf("WriteMessage failed: %v", err)
+	}
+	rc := newTestConn(&buf, &bytes.Buffer{}, false)
+	rc.newDecompressionReader = decompressNoContextTakeover
+	mt, data, err := rc.ReadMessage()
+	if err != nil || mt != TextMessage || string(data) != "hello compressed" {
+		t.Fatalf("valid compressed ReadMessage got (%d, %q, %v)", mt, string(data), err)
+	}
 }
