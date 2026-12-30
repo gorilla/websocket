@@ -805,6 +805,9 @@ func (c *Conn) advanceFrame() (int, error) {
 
 	if c.readRemaining > 0 {
 		if _, err := io.CopyN(io.Discard, c.br, c.readRemaining); err != nil {
+			if err == io.EOF {
+				err = errUnexpectedEOF
+			}
 			return noFrame, err
 		}
 	}

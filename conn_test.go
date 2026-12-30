@@ -744,3 +744,41 @@ func TestFailedConnectionReadPanic(t *testing.T) {
 	}
 	t.Fatal("should not get here")
 }
+
+func TestEOFWhileSkippingUnreadFrame(t *testing.T) {
+	const bufSize = 64
+
+	var full bytes.Buffer
+	wc := newTestConn(nil, &full, false)
+	w, err := wc.NextWriter(BinaryMessage)
+	if err != nil {
+		t.Fatalf("NextWriter failed: %v", err)
+	}
+	if _, err := w.Write(make([]byte, bufSize)); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	for n := 0; n < full.Len(); n++ {
+		b := bytes.NewBuffer(append([]byte(nil), full.Bytes()[:n]...))
+		rc := newTestConn(b, nil, true)
+		op, _, err := rc.NextReader()
+		if err == errUnexpectedEOF {
+			continue
+		}
+		if op != BinaryMessage || err != nil {
+			t.Fatalf("%d: first NextReader() returned %d, %v", n, op, err)
+		}
+		// Intentionally do not drain the reader; next NextReader must discard it
+		// and report errUnexpectedEOF (not raw io.EOF) on the truncated frame.
+		_, _, err = rc.NextReader()
+		if err != errUnexpectedEOF {
+			t.Fatalf("%d: second NextReader() returned %v, want %v", n, err, errUnexpectedEOF)
+		}
+		if !IsUnexpectedCloseError(err) {
+			t.Fatalf("%d: expected IsUnexpectedCloseError to be true for %v", n, err)
+		}
+	}
+}
