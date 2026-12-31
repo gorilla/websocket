@@ -98,7 +98,10 @@ func (hpd *httpProxyDialer) DialContext(ctx context.Context, network string, add
 	if resp.StatusCode != http.StatusOK {
 		_ = conn.Close()
 		f := strings.SplitN(resp.Status, " ", 2)
-		return nil, errors.New(f[1])
+		if len(f) == 2 && f[1] != "" {
+			return nil, errors.New(f[1])
+		}
+		return nil, errors.New(resp.Status)
 	}
 	return conn, nil
 }

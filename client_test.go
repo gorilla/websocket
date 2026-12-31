@@ -5,6 +5,9 @@
 package websocket
 
 import (
+	"context"
+	"io"
+	"net"
 	"net/url"
 	"testing"
 )
@@ -28,5 +31,38 @@ func TestHostPortNoPort(t *testing.T) {
 		if hostNoPort != tt.hostNoPort {
 			t.Errorf("hostPortNoPort(%v) returned hostNoPort %q, want %q", tt.u, hostNoPort, tt.hostNoPort)
 		}
+	}
+}
+
+func TestHTTPProxyStatusWithoutReasonPhrase(t *testing.T) {
+	proxyURL, err := url.Parse("http://proxy.example:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientConn, serverConn := net.Pipe()
+	defer serverConn.Close()
+
+	go func() {
+		buf := make([]byte, 1024)
+		_, _ = serverConn.Read(buf)
+		_, _ = io.WriteString(serverConn, "HTTP/1.1 407\r\n\r\n")
+		_ = serverConn.Close()
+	}()
+
+	d := &httpProxyDialer{
+		proxyURL: proxyURL,
+		forwardDial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return clientConn, nil
+		},
+	}
+	conn, err := d.DialContext(context.Background(), "tcp", "example.com:80")
+	if conn != nil {
+		_ = conn.Close()
+	}
+	if err == nil {
+		t.Fatal("expected error for 407 proxy response")
+	}
+	if err.Error() != "407" {
+		t.Fatalf("got error %q, want %q", err.Error(), "407")
 	}
 }
