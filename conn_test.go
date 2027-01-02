@@ -744,3 +744,23 @@ func TestFailedConnectionReadPanic(t *testing.T) {
 	}
 	t.Fatal("should not get here")
 }
+
+func TestClientWriteMessage(t *testing.T) {
+	var wire bytes.Buffer
+	client := newTestConn(nil, &wire, false)
+	server := newTestConn(&wire, nil, true)
+	for _, n := range []int{0, 1024, 1025, 3073} {
+		want := bytes.Repeat([]byte("x"), n)
+		data := bytes.Clone(want)
+		if err := client.WriteMessage(BinaryMessage, data); err != nil {
+			t.Fatalf("size %d: WriteMessage: %v", n, err)
+		}
+		if !bytes.Equal(data, want) {
+			t.Fatalf("size %d: WriteMessage modified the input", n)
+		}
+		typ, got, err := server.ReadMessage()
+		if err != nil || typ != BinaryMessage || !bytes.Equal(got, want) {
+			t.Fatalf("size %d: ReadMessage returned type %d, %d bytes, error %v", n, typ, len(got), err)
+		}
+	}
+}
