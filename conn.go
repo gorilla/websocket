@@ -766,13 +766,21 @@ func (c *Conn) WritePreparedMessage(pm *PreparedMessage) error {
 // writing the message and closing the writer.
 func (c *Conn) WriteMessage(messageType int, data []byte) error {
 
-	if c.isServer && (c.newCompressionWriter == nil || !c.enableWriteCompression) {
-		// Fast path with no allocations and single frame.
-
+	if c.newCompressionWriter == nil || !c.enableWriteCompression {
+		// Keep the uncompressed message writer on the stack.
 		var mw messageWriter
 		if err := c.beginMessage(&mw, messageType); err != nil {
 			return err
 		}
+		if !c.isServer {
+			// Clients must buffer and mask each frame.
+			if _, err := mw.Write(data); err != nil {
+				return err
+			}
+			return mw.Close()
+		}
+
+		// Servers can send the remaining data in the same frame.
 		n := copy(c.writeBuf[mw.pos:], data)
 		mw.pos += n
 		data = data[n:]
